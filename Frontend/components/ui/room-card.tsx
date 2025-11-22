@@ -24,8 +24,8 @@ interface RoomCardProps {
       name: string;
       type: string;
       avatar: string;
-      checkIn: string;
-      checkOut: string;
+      checkIn?: string;
+      checkOut?: string;
     };
   };
   onClick?: () => void;

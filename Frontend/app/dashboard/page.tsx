@@ -1,5 +1,12 @@
 "use client"
 
+/**
+ * @file page.tsx
+ * @brief Entry point for the authenticated dashboard, routing between
+ *        admin, staff, and guest dashboards and rendering a floating
+ *        navbar with user controls.
+ */
+
 import { useState } from "react"
 import { useAuth } from "@/lib/auth"
 import { ProtectedRoute } from "@/components/auth/protected-route"
@@ -21,16 +28,24 @@ import { LogOut, Settings, User } from "lucide-react"
 import { useScrollDirection } from "@/lib/hooks/useScrollDirection"
 import { useDeviceDetection } from "@/hooks/use-mobile"
 
+/**
+ * Main dashboard page wrapped in ProtectedRoute, selects the correct
+ * role-specific dashboard and renders a responsive floating navbar.
+ */
 export default function DashboardPage() {
   const { user, logout } = useAuth()
   const { scrollDirection, isAtTop } = useScrollDirection()
   const [isHotelView, setIsHotelView] = useState(false)
   const { deviceType, isMobile, isTablet, isDesktop, orientation, shouldShowMobileLayout } = useDeviceDetection()
 
+  /** Trigger logout via auth context. */
   const handleLogout = () => {
     logout()
   }
 
+  /**
+   * Decide which dashboard component to render based on user role.
+   */
   const getDashboardComponent = () => {
     if (!user) return null
 

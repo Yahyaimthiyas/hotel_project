@@ -1,6 +1,16 @@
 // API service layer for connecting to live server
+/**
+ * @file api.ts
+ * @brief Typed API client for communicating with the hotel backend.
+ */
+
+/**
+ * Resolve the backend API base URL.
+ * Prefers NEXT_PUBLIC_API_URL when set, otherwise falls back to the
+ * deployed Render backend URL.
+ */
 function getApiBaseUrl(): string {
-  const envUrl = process.env.NEXT_PUBLIC_API_URL || 'https://coastal-grand-back.onrender.com';
+  const envUrl = process.env.NEXT_PUBLIC_API_URL || 'https://hotel-backend-5kcn.onrender.com';
 
   if (typeof window !== 'undefined') {
     try {
@@ -20,6 +30,9 @@ function getApiBaseUrl(): string {
 
 const API_BASE_URL = getApiBaseUrl();
 
+/**
+ * Hotel metadata and derived occupancy information.
+ */
 export interface Hotel {
   id: string;
   name: string;
@@ -43,6 +56,9 @@ export interface Hotel {
   occupancy?: number;
 }
 
+/**
+ * Room state as returned by the backend.
+ */
 export interface Room {
   hotelId: string;
   id: number;
@@ -52,8 +68,12 @@ export interface Room {
   hasLowPower: boolean;
   powerStatus: string;
   occupantType: string | null;
+  lastSeenAt?: string;
 }
 
+/**
+ * Attendance record for a single check-in/check-out event.
+ */
 export interface Attendance {
   hotelId: string;
   card_uid: string;
@@ -64,6 +84,9 @@ export interface Attendance {
   room: string;
 }
 
+/**
+ * Security or system alert associated with a room or card.
+ */
 export interface Alert {
   hotelId: string;
   card_uid: string;
@@ -73,6 +96,9 @@ export interface Alert {
   room: string;
 }
 
+/**
+ * Record of an unauthorized card access attempt.
+ */
 export interface DeniedAccess {
   hotelId: string;
   card_uid: string;
@@ -82,6 +108,9 @@ export interface DeniedAccess {
   room: string;
 }
 
+/**
+ * High-level activity entry used in the activity log UI.
+ */
 export interface Activity {
   hotelId: string;
   id: string;
@@ -91,6 +120,9 @@ export interface Activity {
   time: string;
 }
 
+/**
+ * Hotel staff or system user.
+ */
 export interface User {
   hotelId: string;
   id: string;
@@ -102,6 +134,9 @@ export interface User {
   avatar: string;
 }
 
+/**
+ * Guest or staff RFID card assignment.
+ */
 export interface Card {
   hotelId: string;
   id: string;
@@ -112,6 +147,9 @@ export interface Card {
   lastUsed: string;
 }
 
+/**
+ * Latest power/current reading per room.
+ */
 export interface PowerReading {
   hotelId: string;
   room: string;
@@ -119,13 +157,24 @@ export interface PowerReading {
   timestamp: string;
 }
 
+/**
+ * Per-hotel configurable logic settings.
+ */
 export interface Settings {
   hotelId: string;
   minCleaningDurationSeconds: number;
   lowPowerCurrentThreshold: number;
 }
 
+/**
+ * Thin wrapper around fetch for talking to the backend REST API.
+ */
 class ApiService {
+  /**
+   * Perform a typed HTTP request against the backend.
+   * @param endpoint Relative API path (e.g. "/api/hotel/1").
+   * @param options  Fetch options such as method, headers, and body.
+   */
   private async request<T>(endpoint: string, options?: RequestInit): Promise<T> {
     const url = `${API_BASE_URL}${endpoint}`;
     
@@ -150,14 +199,17 @@ class ApiService {
   }
 
   // Hotel endpoints
+  /** Fetch list of all hotels. */
   async getHotels(): Promise<Hotel[]> {
     return this.request<Hotel[]>('/api/hotels');
   }
 
+  /** Fetch a single hotel with derived occupancy details. */
   async getHotel(hotelId: string): Promise<Hotel> {
     return this.request<Hotel>(`/api/hotel/${hotelId}`);
   }
 
+  /** Update hotel metadata such as name, address, or manager. */
   async updateHotel(hotelId: string, data: Partial<Hotel>): Promise<{ message: string }> {
     return this.request<{ message: string }>(`/api/hotel/${hotelId}`, {
       method: 'PUT',
@@ -166,45 +218,54 @@ class ApiService {
   }
 
   // Room endpoints
+  /** Fetch all rooms for a given hotel. */
   async getRooms(hotelId: string): Promise<Room[]> {
     return this.request<Room[]>(`/api/rooms/${hotelId}`);
   }
 
   // Attendance endpoints
+  /** Fetch attendance history for a hotel. */
   async getAttendance(hotelId: string): Promise<Attendance[]> {
     return this.request<Attendance[]>(`/api/attendance/${hotelId}`);
   }
 
   // Alert endpoints
+  /** Fetch alert history for a hotel. */
   async getAlerts(hotelId: string): Promise<Alert[]> {
     return this.request<Alert[]>(`/api/alerts/${hotelId}`);
   }
 
   // Denied access endpoints
+  /** Fetch denied access attempts for a hotel. */
   async getDeniedAccess(hotelId: string): Promise<DeniedAccess[]> {
     return this.request<DeniedAccess[]>(`/api/denied_access/${hotelId}`);
   }
 
   // User endpoints
+  /** Fetch all users/staff for a hotel. */
   async getUsers(hotelId: string): Promise<User[]> {
     return this.request<User[]>(`/api/users/${hotelId}`);
   }
 
   // Card endpoints
+  /** Fetch card assignments for a hotel. */
   async getCards(hotelId: string): Promise<Card[]> {
     return this.request<Card[]>(`/api/cards/${hotelId}`);
   }
 
   // Activity endpoints
+  /** Fetch recent high-level activity entries for a hotel. */
   async getActivity(hotelId: string): Promise<Activity[]> {
     return this.request<Activity[]>(`/api/activity/${hotelId}`);
   }
 
   // Settings endpoints
+  /** Fetch effective settings for a hotel. */
   async getSettings(hotelId: string): Promise<Settings> {
     return this.request<Settings>(`/api/settings/${hotelId}`);
   }
 
+  /** Update per-hotel logic settings (cleaning duration, low power threshold). */
   async updateSettings(hotelId: string, data: Partial<Settings>): Promise<Settings> {
     return this.request<Settings>(`/api/settings/${hotelId}`, {
       method: 'PUT',
@@ -213,6 +274,7 @@ class ApiService {
   }
 
   // Power endpoints
+  /** Fetch latest power readings for a hotel. */
   async getPower(hotelId: string): Promise<PowerReading[]> {
     return this.request<PowerReading[]>(`/api/power/${hotelId}`);
   }

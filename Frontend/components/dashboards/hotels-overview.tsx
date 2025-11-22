@@ -1,5 +1,10 @@
 "use client"
 
+/**
+ * @file hotels-overview.tsx
+ * @brief Landing view showing all hotels with search and responsive grid.
+ */
+
 import { useState, useEffect, forwardRef, useImperativeHandle } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -10,10 +15,18 @@ import { HotelCard } from "@/components/ui/hotel-card"
 import { useHotelsData } from "@/hooks/useHotelData"
 import { useDeviceDetection } from "@/hooks/use-mobile"
 
+/**
+ * Props for HotelsOverview.
+ * @property onHotelSelect Callback when a hotel card is selected.
+ */
 interface HotelsOverviewProps {
   onHotelSelect: (hotelId: string) => void
 }
 
+/**
+ * Overview grid of all hotels, with search and stats, exposing a
+ * refresh method to parent components via ref.
+ */
 export const HotelsOverview = forwardRef<{ refreshHotels?: () => void }, HotelsOverviewProps>(
   ({ onHotelSelect }, ref) => {
   const [searchTerm, setSearchTerm] = useState("")
@@ -26,17 +39,20 @@ export const HotelsOverview = forwardRef<{ refreshHotels?: () => void }, HotelsO
     refreshHotels
   }))
 
+  /** Filter hotels by name, location, or manager name. */
   const filteredHotels = hotels.filter((hotel) =>
     hotel.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
     hotel.location.toLowerCase().includes(searchTerm.toLowerCase()) ||
     hotel.manager.name.toLowerCase().includes(searchTerm.toLowerCase())
   )
 
+  /** Handle selection of a hotel card. */
   const handleHotelClick = (hotelId: string) => {
     setSelectedHotel(hotelId)
     onHotelSelect(hotelId)
   }
 
+  /** Map hotel status to Tailwind color classes. */
   const getStatusColor = (status: string) => {
     switch (status) {
       case "active":
@@ -50,6 +66,7 @@ export const HotelsOverview = forwardRef<{ refreshHotels?: () => void }, HotelsO
     }
   }
 
+  /** Human readable status label for a hotel. */
   const getStatusText = (status: string) => {
     switch (status) {
       case "active":

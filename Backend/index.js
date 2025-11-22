@@ -1,3 +1,8 @@
+/**
+ * @file index.js
+ * @brief Main backend server for hotel access control and monitoring.
+ */
+
 const express = require('express');
 const http = require('http');
 const aedes = require('aedes')();
@@ -5,26 +10,24 @@ const WebSocket = require('ws');
 const net = require('net');
 const mongoose = require('mongoose');
 const cors = require('cors');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
 require('dotenv').config();
 
 const app = express();
 
-// 🔧 FIX 1: Use PORT (not HTTP_PORT) for Render compatibility
+// HTTP / MQTT ports (PORT is provided by Render in production)
 const httpPort = process.env.PORT || 3000;
 const mqttPort = process.env.MQTT_PORT || 1883;
 
-
-// 🔧 FIX 2: Updated CORS with production domains
+// CORS: allowed origins for browser and SSE clients
 const corsOrigins = [
-  'http://localhost:3000',
-  'http://localhost:3001',
-  'https://coastal-grand-tolr.vercel.app',
-  'https://coastal-grand-back.onrender.com'
+  'https://hotel-frontend-two-puce.vercel.app',
+  'https://hotel-backend-5kcn.onrender.com'
 ];
 if (process.env.FRONTEND_URL) corsOrigins.push(process.env.FRONTEND_URL);
 
 if (process.env.NODE_ENV !== 'production') {
-  // In development, allow any origin (useful for LAN/iOS testing)
   app.use(cors({
     origin: true,
     credentials: true,
@@ -42,6 +45,9 @@ if (process.env.NODE_ENV !== 'production') {
 
 
 app.use(express.json());
+
+// Security headers
+app.use(helmet());
 
 // Request logging middleware
 app.use((req, res, next) => {
@@ -66,22 +72,33 @@ app.get('/health', (req, res) => {
   res.json({ status: 'OK', timestamp: new Date().toISOString() });
 });
 
-// Server-Sent Events endpoint for real-time updates
+/**
+ * SSE endpoint for per-hotel real-time updates.
+ */
 app.get('/api/events/:hotelId', (req, res) => {
   const hotelId = req.params.hotelId;
   
-  // Validate hotel ID
+  // Validate hotel ID format (positive integer)
   if (!hotelId || !/^[1-9][0-9]*$/.test(hotelId)) {
     return res.status(400).json({ error: 'Invalid hotel ID' });
   }
   
-  // Set SSE headers with better error handling
   try {
+    let allowedOrigin = '*';
+    if (process.env.NODE_ENV === 'production' && corsOrigins.length > 0) {
+      const requestOrigin = req.headers.origin;
+      if (requestOrigin && corsOrigins.includes(requestOrigin)) {
+        allowedOrigin = requestOrigin;
+      } else {
+        allowedOrigin = corsOrigins[0];
+      }
+    }
+
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
       'Connection': 'keep-alive',
-      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Origin': allowedOrigin,
       'Access-Control-Allow-Headers': 'Cache-Control',
       'X-Accel-Buffering': 'no' // Disable nginx buffering
     });
@@ -156,7 +173,9 @@ app.get('/api/events/:hotelId', (req, res) => {
   }
 });
 
-// 🔧 FIX 3: Add missing validateHotelId middleware
+/**
+ * Validate :hotelId route parameter.
+ */
 const validateHotelId = (req, res, next) => {
   const hotelId = req.params.hotelId;
   if (!hotelId || !/^[1-9][0-9]*$/.test(hotelId)) {
@@ -165,7 +184,9 @@ const validateHotelId = (req, res, next) => {
   next();
 };
 
-// Database connection check middleware
+/**
+ * Ensure MongoDB connection is ready before handling API requests.
+ */
 const checkDatabaseConnection = (req, res, next) => {
   if (mongoose.connection.readyState !== 1) {
     return res.status(503).json({ error: 'Database not connected' });
@@ -173,139 +194,62 @@ const checkDatabaseConnection = (req, res, next) => {
   next();
 };
 
+// Basic rate limiting for browser/API clients (does not apply to device ingestion endpoints)
+const browserApiLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute window
+  max: 300, // limit each IP to 300 requests per minute on browser-facing APIs
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+app.use([
+  '/api/hotel',
+  '/api/rooms',
+  '/api/activity',
+  '/api/settings',
+  '/api/users',
+  '/api/cards',
+  '/api/power',
+  '/api/alerts',
+  '/api/denied_access',
+  '/api/attendance',
+], browserApiLimiter);
+
 // Apply middleware to all API routes
 app.use('/api', checkDatabaseConnection);
 
-// MongoDB Connection (your exact code)
-const mongoUrl = process.env.MONGO_URL || 'mongodb+srv://yahyaimthiyas:23csr243@cluster0.hsasoax.mongodb.net/hotel_db?retryWrites=true&w=majority';
+/**
+ * Connect to MongoDB using the MONGO_URL environment variable.
+ */
+const mongoUrl = process.env.MONGO_URL;
+if (!mongoUrl) {
+  console.error('MONGO_URL environment variable is not set. Please configure it in your environment or .env file.');
+  process.exit(1);
+}
+
 mongoose.connect(mongoUrl)
   .then(() => {
-    console.log('Connected to MongoDB:', mongoUrl.includes('mongodb+srv') ? 'Atlas Cluster' : 'Local Instance');
+    const description = mongoUrl.includes('mongodb+srv') ? 'Atlas Cluster' : 'Configured MongoDB instance';
+    console.log('Connected to MongoDB:', description);
   })
   .catch(err => {
     console.error('MongoDB connection error:', err);
     console.log('Please make sure MongoDB is running or update MONGO_URL in .env file');
   });
 
-// Schemas (your exact schemas)
-const hotelSchema = new mongoose.Schema({
-  id: String,
-  name: String,
-  location: String,
-  address: String,
-  phone: String,
-  email: String,
-  rating: Number,
-  description: String,
-  image: String,
-  status: String,
-  lastActivity: String,
-  manager: {
-    name: String,
-    phone: String,
-    email: String,
-    status: String,
-  },
-}, { timestamps: true });
-
-const roomSchema = new mongoose.Schema({
-  hotelId: String,
-  id: Number,
-  number: String,
-  status: String,
-  hasMasterKey: Boolean,
-  hasLowPower: Boolean,
-  powerStatus: String,
-  occupantType: String,
-  cleaningStartTime: String,
-}, { timestamps: true });
-
-const attendanceSchema = new mongoose.Schema({
-  hotelId: String,
-  card_uid: String,
-  role: String,
-  check_in: String,
-  check_out: String,
-  duration: Number,
-  room: String,
-  accessType: String,
-}, { timestamps: true });
-
-const alertSchema = new mongoose.Schema({
-  hotelId: String,
-  card_uid: String,
-  role: String,
-  alert_message: String,
-  triggered_at: String,
-  room: String,
-}, { timestamps: true });
-
-const deniedSchema = new mongoose.Schema({
-  hotelId: String,
-  card_uid: String,
-  role: String,
-  denial_reason: String,
-  attempted_at: String,
-  room: String,
-}, { timestamps: true });
-
-const userSchema = new mongoose.Schema({
-  hotelId: String,
-  id: String,
-  name: String,
-  email: String,
-  role: String,
-  status: String,
-  lastLogin: String,
-  avatar: String,
-}, { timestamps: true });
-
-const cardSchema = new mongoose.Schema({
-  hotelId: String,
-  id: String,
-  roomNumber: String,
-  guestName: String,
-  status: String,
-  expiryDate: String,
-  lastUsed: String,
-}, { timestamps: true });
-
-const activitySchema = new mongoose.Schema({
-  hotelId: String,
-  id: String,
-  type: String,
-  action: String,
-  user: String,
-  time: String,
-}, { timestamps: true });
-
-const powerLogSchema = new mongoose.Schema({
-  hotelId: String,
-  room: String,
-  current: Number,
-  timestamp: String,
-}, { timestamps: true });
-
-const settingsSchema = new mongoose.Schema({
-  hotelId: String,
-  minCleaningDurationSeconds: Number,
-  lowPowerCurrentThreshold: Number,
-}, { timestamps: true });
-
-// Indexes for production performance
-attendanceSchema.index({ hotelId: 1, room: 1, createdAt: -1 });
-powerLogSchema.index({ hotelId: 1, room: 1, createdAt: -1 });
-
-const Hotel = mongoose.model('Hotel', hotelSchema);
-const Room = mongoose.model('Room', roomSchema);
-const Attendance = mongoose.model('Attendance', attendanceSchema);
-const Alert = mongoose.model('Alert', alertSchema);
-const Denied = mongoose.model('Denied', deniedSchema);
-const User = mongoose.model('User', userSchema);
-const Card = mongoose.model('Card', cardSchema);
-const Activity = mongoose.model('Activity', activitySchema);
-const PowerLog = mongoose.model('PowerLog', powerLogSchema);
-const Settings = mongoose.model('Settings', settingsSchema);
+// Models
+const {
+  Hotel,
+  Room,
+  Attendance,
+  Alert,
+  Denied,
+  User,
+  Card,
+  Activity,
+  PowerLog,
+  Settings,
+} = require('./models');
 
 // Helper to map raw role values from devices to normalized access types
 function getAccessType(role) {
@@ -347,7 +291,9 @@ async function getSettingsForHotel(hotelId) {
   }
 }
 
-// Initialize Hotel Data (your exact function)
+/**
+ * Seed default hotel metadata into the database.
+ */
 async function initializeHotels() {
   const hotels = [
     {
@@ -510,7 +456,9 @@ async function initializeHotels() {
   console.log("Hotels initialized");
 }
 
-// Initialize Room Data for all hotels (your exact function)
+/**
+ * Initialize room documents for all hotels with default vacant state.
+ */
 async function initializeRooms() {
   const hotels = await Hotel.find();
   
@@ -570,7 +518,11 @@ async function initializeRooms() {
   console.log("Rooms initialized for all hotels");
 }
 
-// Get room count for each hotel (your exact function)
+/**
+ * Get configured room count for a given hotel id.
+ * @param {string} hotelId
+ * @returns {number}
+ */
 function getRoomCountForHotel(hotelId) {
   const roomCounts = {
     "1": 25, // Ooty
@@ -591,16 +543,14 @@ mongoose.connection.once('open', async () => {
 });
 
 
-// 🔧 FIX 4: Create HTTP server BEFORE using it
 const server = http.createServer(app);
 
-// 🔧 FIX 5: MQTT over WebSocket setup (for ESP32)
 const mqttWsServer = new WebSocket.Server({
   server,
   path: '/mqtt' // WebSocket endpoint at /mqtt for ESP32
 });
 
-// 🔧 Frontend WebSocket server for real-time updates
+// Frontend WebSocket server for real-time updates
 const frontendWsServer = new WebSocket.Server({
   server,
   path: '/ws',
@@ -680,14 +630,17 @@ frontendWsServer.on('connection', function(ws, req) {
   });
 });
 
-// Add error handling for WebSocket server
 frontendWsServer.on('error', (error) => {
   console.error('Frontend WebSocket Server error:', error);
 });
 
-console.log('🔧 Frontend WebSocket server initialized on /ws endpoint');
+console.log('Frontend WebSocket server initialized on /ws endpoint');
 
-// 🔧 FIX 6: Updated broadcastToClients function for frontend clients (WebSocket + SSE)
+/**
+ * Broadcast an event to all connected WebSocket and SSE clients.
+ * @param {string} event - Event name (e.g. "roomUpdate:1").
+ * @param {*} data - Payload to send to clients.
+ */
 function broadcastToClients(event, data) {
   const message = JSON.stringify({ event, data });
   console.log(`Broadcasting to ${frontendClients.size} WebSocket clients and ${global.sseClients ? global.sseClients.size : 0} SSE clients:`, { event, data });
@@ -763,7 +716,6 @@ mqttWsServer.on('connection', function(ws, req) {
   }
 });
 
-// 🔧 FIX 7: Conditional MQTT TCP server (only for local development)
 if (process.env.NODE_ENV !== 'production') {
   const tcpServer = net.createServer(aedes.handle);
   tcpServer.listen(mqttPort, () => {
@@ -773,7 +725,9 @@ if (process.env.NODE_ENV !== 'production') {
   console.log('🚫 TCP MQTT server disabled in production (Render limitation)');
 }
 
-// Handle MQTT publishes from ESP32 (your exact code)
+/**
+ * Handle MQTT messages from ESP32 devices (attendance, power, alerts).
+ */
 aedes.on('publish', async (packet, client) => {
   if (packet.topic.startsWith('campus/room/')) {
     try {
@@ -803,6 +757,7 @@ aedes.on('publish', async (packet, client) => {
         let extraRoomFields = {};
 
         const { minCleaningDurationSeconds } = await getSettingsForHotel(data.hotelId);
+        const connectivityUpdate = { lastSeenAt: new Date().toISOString() };
 
         if (data.check_in) {
           if (accessType === 'guest') {
@@ -839,21 +794,13 @@ aedes.on('publish', async (packet, client) => {
               powerStatus: 'off',
             };
           } else if (accessType === 'housekeeping') {
-            const durationSeconds = data.duration ? Number(data.duration) : null;
-            if (durationSeconds !== null && durationSeconds >= minCleaningDurationSeconds) {
-              update = {
-                status: 'vacant',
-                occupantType: null,
-                powerStatus: 'off',
-                cleaningStartTime: null,
-              };
-            } else {
-              update = {
-                status: 'cleaning',
-                occupantType: 'housekeeping',
-                powerStatus: 'off',
-              };
-            }
+            // On cleaner checkout, always mark room as vacant and clear cleaningStartTime
+            update = {
+              status: 'vacant',
+              occupantType: null,
+              powerStatus: 'off',
+              cleaningStartTime: null,
+            };
           } else if (accessType === 'master') {
             hasMasterKeyUpdate = { hasMasterKey: false };
           } else {
@@ -868,7 +815,7 @@ aedes.on('publish', async (packet, client) => {
           }
         }
 
-        const fullUpdate = { ...update, ...hasMasterKeyUpdate, ...extraRoomFields };
+        const fullUpdate = { ...update, ...hasMasterKeyUpdate, ...extraRoomFields, ...connectivityUpdate };
         if (Object.keys(fullUpdate).length > 0) {
           const updatedRoom = await Room.findOneAndUpdate(
             { hotelId: data.hotelId, number: roomNum },
@@ -880,7 +827,21 @@ aedes.on('publish', async (packet, client) => {
 
         // Create activity
         const activityType = data.check_in ? 'checkin' : 'checkout';
-        const action = `${data.role} checked ${data.check_in ? 'in' : 'out'} to Room ${data.room}`;
+        let action = `${data.role} checked ${data.check_in ? 'in' : 'out'} to Room ${data.room}`;
+
+        // Add note if cleaning/maintenance duration exceeded threshold
+        const roleNormalized = (data.role || '').toLowerCase();
+        const isCleaningRole = roleNormalized === 'maintenance' || roleNormalized === 'housekeeping' || roleNormalized === 'cleaner';
+        if (!data.check_in && isCleaningRole && typeof data.duration !== 'undefined') {
+          const durationSeconds = Number(data.duration) || 0;
+          if (durationSeconds >= minCleaningDurationSeconds) {
+            const diffSeconds = Math.max(durationSeconds - minCleaningDurationSeconds, 0);
+            const exceedMinutes = Math.floor(diffSeconds / 60);
+            const exceedSeconds = diffSeconds % 60;
+            action += ` (Exceeded cleaning limit by ${exceedMinutes} min ${exceedSeconds} sec)`;
+          }
+        }
+
         const time = data.check_in || data.check_out;
         newActivity = {
           hotelId: data.hotelId,
@@ -905,10 +866,10 @@ aedes.on('publish', async (packet, client) => {
         }
 
         const { lowPowerCurrentThreshold } = await getSettingsForHotel(data.hotelId);
-        const hasLowPower = current <= lowPowerCurrentThreshold;
+        const hasLowPower = current > 0 && current <= lowPowerCurrentThreshold;
         const powerUpdate = {
           hasLowPower,
-          powerStatus: current > 0 ? 'on' : 'off',
+          lastSeenAt: new Date().toISOString(),
         };
 
         const updatedRoom = await Room.findOneAndUpdate(
@@ -960,7 +921,9 @@ aedes.on('publish', async (packet, client) => {
   }
 });
 
-// HTTP API Endpoints for Frontend (your exact routes)
+/**
+ * HTTP API endpoints used by the frontend dashboards.
+ */
 app.get('/api/hotel/:hotelId', validateHotelId, async (req, res) => {
   try {
     const hotel = await Hotel.findOne({ id: req.params.hotelId });
@@ -1192,6 +1155,7 @@ app.post('/api/mqtt-data', async (req, res) => {
       let extraRoomFields = {};
 
       const { minCleaningDurationSeconds } = await getSettingsForHotel(processedData.hotelId);
+      const connectivityUpdate = { lastSeenAt: new Date().toISOString() };
 
       if (processedData.check_in) {
         if (accessType === 'guest') {
@@ -1228,21 +1192,13 @@ app.post('/api/mqtt-data', async (req, res) => {
             powerStatus: 'off',
           };
         } else if (accessType === 'housekeeping') {
-          const durationSeconds = processedData.duration ? Number(processedData.duration) : null;
-          if (durationSeconds !== null && durationSeconds >= minCleaningDurationSeconds) {
-            update = {
-              status: 'vacant',
-              occupantType: null,
-              powerStatus: 'off',
-              cleaningStartTime: null,
-            };
-          } else {
-            update = {
-              status: 'cleaning',
-              occupantType: 'housekeeping',
-              powerStatus: 'off',
-            };
-          }
+          // On cleaner checkout, always mark room as vacant and clear cleaningStartTime
+          update = {
+            status: 'vacant',
+            occupantType: null,
+            powerStatus: 'off',
+            cleaningStartTime: null,
+          };
         } else if (accessType === 'master') {
           hasMasterKeyUpdate = { hasMasterKey: false };
         } else {
@@ -1257,7 +1213,7 @@ app.post('/api/mqtt-data', async (req, res) => {
         }
       }
 
-      const fullUpdate = { ...update, ...hasMasterKeyUpdate, ...extraRoomFields };
+      const fullUpdate = { ...update, ...hasMasterKeyUpdate, ...extraRoomFields, ...connectivityUpdate };
       if (Object.keys(fullUpdate).length > 0) {
         await Room.findOneAndUpdate(
           { hotelId: processedData.hotelId, number: roomNum },
@@ -1269,7 +1225,33 @@ app.post('/api/mqtt-data', async (req, res) => {
 
       // Create activity
       const activityType = processedData.check_in ? 'checkin' : 'checkout';
-      const action = `${processedData.role} checked ${processedData.check_in ? 'in' : 'out'} to Room ${processedData.room}`;
+      let action = `${processedData.role} checked ${processedData.check_in ? 'in' : 'out'} to Room ${processedData.room}`;
+
+      // Add note if cleaning/maintenance duration exceeded threshold
+      const roleNormalized = (processedData.role || '').toLowerCase();
+      const isCleaningRole = roleNormalized === 'maintenance' || roleNormalized === 'housekeeping' || roleNormalized === 'cleaner';
+      if (!processedData.check_in && isCleaningRole && typeof processedData.duration !== 'undefined') {
+        const durationSeconds = Number(processedData.duration) || 0;
+        console.log('Cleaning duration debug (HTTP attendance)', {
+          hotelId: processedData.hotelId,
+          room: processedData.room,
+          role: processedData.role,
+          accessType,
+          isCleaningRole,
+          durationRaw: processedData.duration,
+          durationSeconds,
+          minCleaningDurationSeconds,
+          check_in: processedData.check_in,
+          check_out: processedData.check_out,
+        });
+        if (durationSeconds >= minCleaningDurationSeconds) {
+          const diffSeconds = Math.max(durationSeconds - minCleaningDurationSeconds, 0);
+          const exceedMinutes = Math.floor(diffSeconds / 60);
+          const exceedSeconds = diffSeconds % 60;
+          action += ` (Exceeded cleaning limit by ${exceedMinutes} min ${exceedSeconds} sec)`;
+        }
+      }
+
       const time = processedData.check_in || processedData.check_out;
       newActivity = {
         hotelId: processedData.hotelId,
@@ -1297,10 +1279,10 @@ app.post('/api/mqtt-data', async (req, res) => {
       }
 
       const { lowPowerCurrentThreshold } = await getSettingsForHotel(processedData.hotelId);
-      const hasLowPower = current <= lowPowerCurrentThreshold;
+      const hasLowPower = current > 0 && current <= lowPowerCurrentThreshold;
       const powerUpdate = {
         hasLowPower,
-        powerStatus: current > 0 ? 'on' : 'off',
+        lastSeenAt: new Date().toISOString(),
       };
 
       await Room.findOneAndUpdate(
@@ -1393,6 +1375,8 @@ app.post('/api/simulate-mqtt', async (req, res) => {
         let hasMasterKeyUpdate = {};
         let extraRoomFields = {};
 
+        const connectivityUpdate = { lastSeenAt: new Date().toISOString() };
+
         if (data.check_in) {
           if (accessType === 'guest') {
             update = {
@@ -1448,7 +1432,7 @@ app.post('/api/simulate-mqtt', async (req, res) => {
           }
         }
         
-        const fullUpdate = { ...update, ...hasMasterKeyUpdate, ...extraRoomFields };
+        const fullUpdate = { ...update, ...hasMasterKeyUpdate, ...extraRoomFields, ...connectivityUpdate };
         if (Object.keys(fullUpdate).length > 0) {
           await Room.findOneAndUpdate(
             { hotelId: data.hotelId, number: roomNum },
@@ -1508,14 +1492,14 @@ app.post('/api/simulate-mqtt', async (req, res) => {
   }
 });
 
-// Health check route (your exact route)
+// Health check route for external uptime checks
 app.get('/health', (req, res) => res.json({ 
   status: 'ok',
   mqtt_websocket: 'enabled',
   tcp_mqtt: process.env.NODE_ENV !== 'production' ? 'enabled' : 'disabled'
 }));
 
-// 🔧 FIX 8: Graceful shutdown
+// Graceful shutdown for Render / production environments
 process.on('SIGTERM', () => {
   console.log('🛑 SIGTERM received, shutting down gracefully...');
   server.close(() => {
@@ -1525,7 +1509,7 @@ process.on('SIGTERM', () => {
 });
 
 server.listen(httpPort, () => {
-  const host = process.env.RENDER_EXTERNAL_URL || `http://localhost:${httpPort}`;
+  const host = process.env.RENDER_EXTERNAL_URL || `http://0.0.0.0:${httpPort}`;
   const wsUrl = host.startsWith('https://')
     ? host.replace(/^https/, 'wss') + '/mqtt'
     : host.replace(/^http/, 'ws') + '/mqtt';

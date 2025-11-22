@@ -1,5 +1,11 @@
 "use client"
 
+/**
+ * @file room-management.tsx
+ * @brief Room management dashboard for a single hotel, including
+ *        filtering, sorting, power statistics, and room details.
+ */
+
 import { useState, useMemo } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -11,6 +17,7 @@ import { Progress } from "@/components/ui/progress"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { RoomCard } from "@/components/ui/room-card"
 import { useHotelData } from "@/hooks/useHotelData"
+import type { Settings as HotelSettings } from "@/lib/api"
 
 import { 
   Building2, 
@@ -30,12 +37,22 @@ import {
   Zap
 } from "lucide-react"
 
+/**
+ * Props for the RoomManagement dashboard.
+ * @property hotelId Selected hotel identifier as string.
+ */
 interface RoomManagementProps {
   hotelId: string
+  settings: HotelSettings | null
+  updateSettings: (data: Partial<HotelSettings>) => Promise<void>
 }
 
-export function RoomManagement({ hotelId }: RoomManagementProps) {
-  const { rooms, loading, error, powerReadings, settings, updateSettings } = useHotelData(hotelId)
+/**
+ * Room-level management view for a hotel. Uses live room and power data
+ * from the backend and offers filters, sorting, and a details drawer.
+ */
+export function RoomManagement({ hotelId, settings, updateSettings }: RoomManagementProps) {
+  const { rooms, loading, error, powerReadings, activities } = useHotelData(hotelId)
   const [searchTerm, setSearchTerm] = useState("")
   const [floorFilter, setFloorFilter] = useState("all")
   const [typeFilter, setTypeFilter] = useState("all")
@@ -48,9 +65,24 @@ export function RoomManagement({ hotelId }: RoomManagementProps) {
   // Transform live room data to match the expected format
   const transformedRooms = useMemo(() => {
     if (!rooms) return []
+
+    // Build a lookup of latest activity text per room number
+    const latestActivityByRoom = new Map<string, string>()
+
+    if (activities && activities.length > 0) {
+      for (const activity of activities) {
+        const match = activity.action.match(/Room\s+(\d+)/)
+        if (!match) continue
+        const roomNum = match[1]
+        if (!latestActivityByRoom.has(roomNum)) {
+          latestActivityByRoom.set(roomNum, activity.action)
+        }
+      }
+    }
     
     return rooms.map(room => {
       const status = room.status || "vacant"
+      const lastActivity = latestActivityByRoom.get(room.number) || "N/A"
       return {
         id: room.id.toString(),
         number: room.number,
@@ -58,18 +90,17 @@ export function RoomManagement({ hotelId }: RoomManagementProps) {
         floor: room.number.charAt(0), // Extract floor from room number
         occupancy: status,
         occupant: room.occupantType ? {
-          name: `${room.occupantType} User`,
+          name: room.occupantType,
           type: room.occupantType,
-          checkIn: "2024-01-01",
-          checkOut: "2024-01-07",
           avatar: "/placeholder.svg?height=40&width=40"
         } : undefined,
-        lastActivity: "Recently",
+        lastActivity,
         status,
       }
     })
-  }, [rooms])
+  }, [rooms, activities])
 
+  /** Apply text filters, floor/type filters, and sorting to rooms. */
   const filteredAndSortedRooms = useMemo(() => {
     let filtered = transformedRooms.filter((room) => {
       const matchesSearch = 
@@ -118,6 +149,7 @@ export function RoomManagement({ hotelId }: RoomManagementProps) {
     return filtered
   }, [transformedRooms, searchTerm, floorFilter, typeFilter, occupancyFilter, occupantTypeFilter, sortBy, sortOrder])
 
+  /** Aggregate basic room occupancy statistics. */
   const roomStats = useMemo(() => {
     const total = transformedRooms.length
     const occupied = transformedRooms.filter(room => room.occupancy === "occupied").length
@@ -129,6 +161,7 @@ export function RoomManagement({ hotelId }: RoomManagementProps) {
     return { total, occupied, vacant, maintenance }
   }, [transformedRooms])
 
+  /** Aggregate power-related statistics from room and reading data. */
   const powerStats = useMemo(() => {
     const totalRooms = rooms.length
     const powerOn = rooms.filter(room => room.powerStatus === "on").length
@@ -138,22 +171,39 @@ export function RoomManagement({ hotelId }: RoomManagementProps) {
     return { totalRooms, powerOn, powerOff, lowPower, readingCount: powerReadings.length }
   }, [rooms, powerReadings])
 
+  /** Unique floor list for floor filter dropdown. */
   const floors = useMemo(() => {
     const uniqueFloors = [...new Set(transformedRooms.map(room => room.floor))]
     return uniqueFloors.sort()
   }, [transformedRooms])
 
+  /** Unique room type list for type filter dropdown. */
   const roomTypes = useMemo(() => {
     const uniqueTypes = [...new Set(transformedRooms.map(room => room.type))]
     return uniqueTypes.sort()
   }, [transformedRooms])
 
+  /**
+   * Selected room details including backend room record and most recent
+   * non-stale power reading for the side panel.
+   */
   const selectedRoom = useMemo(() => {
     if (!selectedRoomNumber) return null
     const base = transformedRooms.find(room => room.number === selectedRoomNumber)
     if (!base) return null
     const backendRoom = rooms.find(room => room.number === selectedRoomNumber)
-    const power = powerReadings.find(reading => reading.room === selectedRoomNumber)
+
+    let power = powerReadings.find(reading => reading.room === selectedRoomNumber)
+    if (power) {
+      const ts = new Date(power.timestamp)
+      const isInvalid = Number.isNaN(ts.getTime())
+      const ageSeconds = isInvalid ? Infinity : (Date.now() - ts.getTime()) / 1000
+      const isStale = ageSeconds > 60
+      if (isInvalid || isStale) {
+        power = undefined
+      }
+    }
+
     return { base, backendRoom, power }
   }, [selectedRoomNumber, transformedRooms, rooms, powerReadings])
 

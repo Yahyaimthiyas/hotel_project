@@ -1,5 +1,11 @@
 "use client"
 
+/**
+ * @file realtime-monitoring.tsx
+ * @brief Real-time monitoring dashboard for a hotel, showing live
+ *        occupancy, power usage, system status, and recent alerts.
+ */
+
 import { useState, useEffect, useMemo } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -41,6 +47,7 @@ import {
 } from "lucide-react"
 
 // Mock real-time data
+/** Build chart data combining room occupancy state and current usage. */
 const buildOccupancyEnergyData = (rooms: any[], powerReadings: any[]) => {
   if (!rooms || rooms.length === 0) return []
 
@@ -56,6 +63,7 @@ const buildOccupancyEnergyData = (rooms: any[], powerReadings: any[]) => {
   })
 }
 
+/** Build multi-series chart data for power chart (temp/humidity style). */
 const buildPowerChartData = (rooms: any[], powerReadings: any[]) => {
   if (!rooms || rooms.length === 0) return []
 
@@ -70,6 +78,10 @@ const buildPowerChartData = (rooms: any[], powerReadings: any[]) => {
   })
 }
 
+/**
+ * Build a small list of system alerts derived from recent activities,
+ * limited to the most recent entries.
+ */
 const buildSystemAlerts = (activities: any[]) => {
   if (!activities || activities.length === 0) return []
 
@@ -83,6 +95,7 @@ const buildSystemAlerts = (activities: any[]) => {
   }))
 }
 
+/** Summarize subsystem health (RFID, power, backend API). */
 const buildSystemStatus = (rooms: any[], powerReadings: any[], error: string | null) => {
   const hasRooms = rooms && rooms.length > 0
   const hasPower = powerReadings && powerReadings.length > 0
@@ -113,6 +126,7 @@ const buildSystemStatus = (rooms: any[], powerReadings: any[], error: string | n
   return statuses
 }
 
+/** Build live metric cards for occupancy, power, and room counts. */
 const buildLiveMetrics = (hotel: any, rooms: any[], powerReadings: any[]) => {
   const totalRooms = hotel?.totalRooms ?? rooms.length
   const occupied = rooms.filter((room: any) => room.status === "occupied").length
@@ -164,10 +178,15 @@ const buildLiveMetrics = (hotel: any, rooms: any[], powerReadings: any[]) => {
   ]
 }
 
+/** Props for the RealtimeMonitoring dashboard. */
 interface RealtimeMonitoringProps {
   hotelId: string
 }
 
+/**
+ * Real-time monitoring view for a hotel using live room, activity, and
+ * power readings, plus a heartbeat check on the socket connection.
+ */
 export function RealtimeMonitoring({ hotelId }: RealtimeMonitoringProps) {
   const { hotel, rooms, activities, loading, error, powerReadings } = useHotelData(hotelId)
   const [currentTime, setCurrentTime] = useState(new Date())

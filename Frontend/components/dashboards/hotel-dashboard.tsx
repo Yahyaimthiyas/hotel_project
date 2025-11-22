@@ -1,5 +1,11 @@
 "use client"
 
+/**
+ * @file hotel-dashboard.tsx
+ * @brief Main hotel dashboard view combining overview, room management,
+ *        analytics, calendar, and live activity for a single hotel.
+ */
+
 import { useState, useEffect } from "react"
 import { RoomManagement } from "./room-management"
 import { HotelAnalytics } from "./hotel-analytics"
@@ -42,6 +48,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Wifi,
+  WifiOff,
   Bell,
   Power,
   PowerOff,
@@ -49,237 +56,20 @@ import {
   BatteryWarning,
 } from "lucide-react"
 
-// Using shared hotel data from lib/hotel-data.ts
-
-// Mock data for room status
-const mockRoomStatus = {
-  "1": {
-    occupied: 21,
-    vacant: 4,
-    masterKeys: 15,
-    guestKeys: 8,
-    totalRooms: 25,
-  },
-  "2": {
-    occupied: 25,
-    vacant: 5,
-    masterKeys: 18,
-    guestKeys: 10,
-    totalRooms: 30,
-  },
-  "3": {
-    occupied: 18,
-    vacant: 2,
-    masterKeys: 12,
-    guestKeys: 7,
-    totalRooms: 20,
-  },
-  "4": {
-    occupied: 20,
-    vacant: 8,
-    masterKeys: 15,
-    guestKeys: 10,
-    totalRooms: 28,
-  },
-  "5": {
-    occupied: 18,
-    vacant: 4,
-    masterKeys: 12,
-    guestKeys: 8,
-    totalRooms: 22,
-  },
-  "6": {
-    occupied: 27,
-    vacant: 3,
-    masterKeys: 18,
-    guestKeys: 12,
-    totalRooms: 30,
-  },
-  "7": {
-    occupied: 26,
-    vacant: 4,
-    masterKeys: 18,
-    guestKeys: 10,
-    totalRooms: 30,
-  },
-  "8": {
-    occupied: 16,
-    vacant: 2,
-    masterKeys: 10,
-    guestKeys: 7,
-    totalRooms: 18,
-  },
-}
-
-// Mock data for hotel users
-const mockHotelUsers = [
-  {
-    id: "1",
-    name: "John Smith",
-    email: "john.smith@hotel.com",
-    role: "manager",
-    status: "active",
-    lastLogin: "2 hours ago",
-    avatar: "/placeholder-user.jpg",
-  },
-  {
-    id: "2",
-    name: "Sarah Johnson",
-    email: "sarah.johnson@hotel.com",
-    role: "staff",
-    status: "active",
-    lastLogin: "1 hour ago",
-    avatar: "/placeholder-user.jpg",
-  },
-  {
-    id: "3",
-    name: "Mike Wilson",
-    email: "mike.wilson@hotel.com",
-    role: "staff",
-    status: "inactive",
-    lastLogin: "3 days ago",
-    avatar: "/placeholder-user.jpg",
-  },
-]
-
-// Mock data for dynamic activities
-const mockDynamicActivities = {
-  "1": [
-    { type: "checkin", message: "Guest checked in to Room 101", time: "2 minutes ago", priority: "normal" },
-    { type: "security", message: "Security alert: Unauthorized access attempt", time: "5 minutes ago", priority: "high" },
-    { type: "service", message: "Room service requested for Room 102", time: "8 minutes ago", priority: "normal" },
-    { type: "maintenance", message: "Maintenance request submitted for Room 105", time: "12 minutes ago", priority: "medium" },
-    { type: "system", message: "System backup completed successfully", time: "15 minutes ago", priority: "low" },
-  ],
-  "2": [
-    { type: "checkin", message: "VIP guest arrived at Suite 201", time: "1 minute ago", priority: "high" },
-    { type: "service", message: "Spa appointment confirmed for Room 205", time: "3 minutes ago", priority: "normal" },
-    { type: "checkout", message: "Guest checked out from Room 203", time: "7 minutes ago", priority: "normal" },
-    { type: "maintenance", message: "AC system maintenance scheduled", time: "10 minutes ago", priority: "medium" },
-    { type: "system", message: "WiFi network optimized", time: "14 minutes ago", priority: "low" },
-  ],
-  "3": [
-    { type: "checkin", message: "Business guest checked in to Room 301", time: "4 minutes ago", priority: "normal" },
-    { type: "service", message: "Conference room booking confirmed", time: "6 minutes ago", priority: "high" },
-    { type: "maintenance", message: "Elevator maintenance completed", time: "9 minutes ago", priority: "medium" },
-    { type: "security", message: "Security system updated", time: "11 minutes ago", priority: "low" },
-    { type: "system", message: "Backup generator tested", time: "16 minutes ago", priority: "low" },
-  ]
-}
-
-// Mock data for individual rooms
-const mockRooms = {
-  "1": [
-    { id: 1, number: "101", status: "vacant", hasMasterKey: false, hasLowPower: false, powerStatus: "off", occupantType: null },
-    { id: 2, number: "102", status: "occupied", hasMasterKey: true, hasLowPower: false, powerStatus: "on", occupantType: "guest" },
-    { id: 3, number: "103", status: "maintenance", hasMasterKey: true, hasLowPower: false, powerStatus: "on", occupantType: "maintenance" },
-    { id: 4, number: "104", status: "maintenance", hasMasterKey: true, hasLowPower: false, powerStatus: "on", occupantType: "maintenance" },
-    { id: 5, number: "105", status: "occupied", hasMasterKey: true, hasLowPower: false, powerStatus: "on", occupantType: "guest" },
-    { id: 6, number: "106", status: "maintenance", hasMasterKey: true, hasLowPower: false, powerStatus: "on", occupantType: "maintenance" },
-    { id: 7, number: "107", status: "vacant", hasMasterKey: true, hasLowPower: false, powerStatus: "off", occupantType: null },
-    { id: 8, number: "108", status: "maintenance", hasMasterKey: true, hasLowPower: false, powerStatus: "on", occupantType: "maintenance" },
-    { id: 9, number: "109", status: "maintenance", hasMasterKey: true, hasLowPower: false, powerStatus: "on", occupantType: "maintenance" },
-    { id: 10, number: "110", status: "vacant", hasMasterKey: true, hasLowPower: false, powerStatus: "off", occupantType: null },
-    { id: 11, number: "111", status: "occupied", hasMasterKey: false, hasLowPower: false, powerStatus: "on", occupantType: "guest" },
-    { id: 12, number: "112", status: "vacant", hasMasterKey: true, hasLowPower: false, powerStatus: "off", occupantType: null },
-    { id: 13, number: "113", status: "vacant", hasMasterKey: true, hasLowPower: false, powerStatus: "off", occupantType: null },
-    { id: 14, number: "114", status: "occupied", hasMasterKey: true, hasLowPower: false, powerStatus: "on", occupantType: "manager" },
-    { id: 15, number: "115", status: "occupied", hasMasterKey: true, hasLowPower: false, powerStatus: "on", occupantType: "guest" },
-  ],
-  "2": [
-    { id: 1, number: "201", status: "vacant", hasMasterKey: false, hasLowPower: false, powerStatus: "off", occupantType: null },
-    { id: 2, number: "202", status: "maintenance", hasMasterKey: true, hasLowPower: false, powerStatus: "on", occupantType: "maintenance" },
-    { id: 3, number: "203", status: "vacant", hasMasterKey: true, hasLowPower: false, powerStatus: "off", occupantType: null },
-    { id: 4, number: "204", status: "vacant", hasMasterKey: true, hasLowPower: false, powerStatus: "off", occupantType: null },
-    { id: 5, number: "205", status: "maintenance", hasMasterKey: true, hasLowPower: false, powerStatus: "on", occupantType: "maintenance" },
-    { id: 6, number: "206", status: "maintenance", hasMasterKey: true, hasLowPower: false, powerStatus: "on", occupantType: "maintenance" },
-    { id: 7, number: "207", status: "occupied", hasMasterKey: true, hasLowPower: false, powerStatus: "on", occupantType: "guest" },
-    { id: 8, number: "208", status: "maintenance", hasMasterKey: true, hasLowPower: false, powerStatus: "on", occupantType: "maintenance" },
-    { id: 9, number: "209", status: "maintenance", hasMasterKey: true, hasLowPower: false, powerStatus: "on", occupantType: "maintenance" },
-    { id: 10, number: "210", status: "occupied", hasMasterKey: true, hasLowPower: false, powerStatus: "on", occupantType: "manager" },
-    { id: 11, number: "211", status: "vacant", hasMasterKey: true, hasLowPower: false, powerStatus: "off", occupantType: null },
-    { id: 12, number: "212", status: "maintenance", hasMasterKey: true, hasLowPower: false, powerStatus: "on", occupantType: "maintenance" },
-    { id: 13, number: "213", status: "vacant", hasMasterKey: true, hasLowPower: false, powerStatus: "off", occupantType: null },
-    { id: 14, number: "214", status: "occupied", hasMasterKey: true, hasLowPower: false, powerStatus: "on", occupantType: "guest" },
-    { id: 15, number: "215", status: "vacant", hasMasterKey: false, hasLowPower: false, powerStatus: "off", occupantType: null },
-  ],
-  "3": [
-    { id: 1, number: "301", status: "occupied", hasMasterKey: false, hasLowPower: false, powerStatus: "on", occupantType: "guest" },
-    { id: 2, number: "302", status: "vacant", hasMasterKey: true, hasLowPower: false, powerStatus: "off", occupantType: null },
-    { id: 3, number: "303", status: "occupied", hasMasterKey: true, hasLowPower: false, powerStatus: "on", occupantType: "manager" },
-    { id: 4, number: "304", status: "maintenance", hasMasterKey: false, hasLowPower: false, powerStatus: "on", occupantType: "maintenance" },
-    { id: 5, number: "305", status: "vacant", hasMasterKey: true, hasLowPower: false, powerStatus: "off", occupantType: null },
-    { id: 6, number: "306", status: "occupied", hasMasterKey: true, hasLowPower: false, powerStatus: "on", occupantType: "guest" },
-    { id: 7, number: "307", status: "occupied", hasMasterKey: false, hasLowPower: false, powerStatus: "on", occupantType: "guest" },
-    { id: 8, number: "308", status: "vacant", hasMasterKey: true, hasLowPower: false, powerStatus: "off", occupantType: null },
-  ]
-}
-
-// Mock data for hotel cards
-const mockHotelCards = [
-  {
-    id: "CARD001",
-    roomNumber: "101",
-    guestName: "Alice Johnson",
-    status: "active",
-    expiryDate: "2024-12-31",
-    lastUsed: "2 hours ago",
-  },
-  {
-    id: "CARD002",
-    roomNumber: "102",
-    guestName: "Bob Smith",
-    status: "active",
-    expiryDate: "2024-12-31",
-    lastUsed: "1 hour ago",
-  },
-  {
-    id: "CARD003",
-    roomNumber: "103",
-    guestName: "Carol Davis",
-    status: "inactive",
-    expiryDate: "2024-12-25",
-    lastUsed: "2 days ago",
-  },
-]
-
-// Mock data for hotel activity
-const mockHotelActivity = [
-  {
-    id: "1",
-    type: "checkin",
-    action: "Guest checked in to Room 101",
-    user: "John Smith",
-    time: "2 minutes ago",
-  },
-  {
-    id: "2",
-    type: "security",
-    action: "Security alert: Unauthorized access attempt",
-    user: "System",
-    time: "5 minutes ago",
-  },
-  {
-    id: "3",
-    type: "service",
-    action: "Room service requested for Room 102",
-    user: "Sarah Johnson",
-    time: "10 minutes ago",
-  },
-  {
-    id: "4",
-    type: "maintenance",
-    action: "Maintenance request submitted for Room 105",
-    user: "Mike Wilson",
-    time: "15 minutes ago",
-  },
-]
-
+/**
+ * Props for the HotelDashboard component.
+ * @property hotelId        Selected hotel identifier as a string.
+ * @property onBackToHotels Callback to navigate back to the hotels overview.
+ */
 interface HotelDashboardProps {
   hotelId: string
   onBackToHotels: () => void
 }
 
+/**
+ * Top-level dashboard for a single hotel: renders statistics, live
+ * activity, room management, analytics, and configuration panels.
+ */
 export function HotelDashboard({ hotelId, onBackToHotels }: HotelDashboardProps) {
   const [activeSection, setActiveSection] = useState("overview")
   const [sidebarOpen, setSidebarOpen] = useState(false)
@@ -289,11 +79,13 @@ export function HotelDashboard({ hotelId, onBackToHotels }: HotelDashboardProps)
   const [userRoleFilter, setUserRoleFilter] = useState("all")
   const [cardStatusFilter, setCardStatusFilter] = useState("all")
   const [currentActivityIndex, setCurrentActivityIndex] = useState(0)
+  const [now, setNow] = useState(Date.now())
   
   // Use live data from API
-  const { hotel: hotelData, rooms: roomsData, activities, loading, error, updateHotel, settings } = useHotelData(hotelId)
+  const { hotel: hotelData, rooms: roomsData, activities, loading, error, updateHotel, settings, users, cards, updateSettings } = useHotelData(hotelId)
 
-  const filteredUsers = mockHotelUsers.filter((user) => {
+  /** Filter staff list by search term and role. */
+  const filteredUsers = (users || []).filter((user) => {
     const matchesSearch =
       user.name.toLowerCase().includes(userSearchTerm.toLowerCase()) ||
       user.email.toLowerCase().includes(userSearchTerm.toLowerCase())
@@ -301,7 +93,8 @@ export function HotelDashboard({ hotelId, onBackToHotels }: HotelDashboardProps)
     return matchesSearch && matchesRole
   })
 
-  const filteredCards = mockHotelCards.filter((card) => {
+  /** Filter card list by search term and status. */
+  const filteredCards = (cards || []).filter((card) => {
     const matchesSearch =
       card.id.toLowerCase().includes(cardSearchTerm.toLowerCase()) ||
       card.guestName.toLowerCase().includes(cardSearchTerm.toLowerCase()) ||
@@ -310,6 +103,7 @@ export function HotelDashboard({ hotelId, onBackToHotels }: HotelDashboardProps)
     return matchesSearch && matchesStatus
   })
 
+  /** Map legacy activity type to an icon used in lists. */
   const getActivityIcon = (type: string) => {
     switch (type) {
       case "checkin":
@@ -325,6 +119,7 @@ export function HotelDashboard({ hotelId, onBackToHotels }: HotelDashboardProps)
     }
   }
 
+  /** Map live activity type to a colored icon for the hero widget. */
   const getDynamicActivityIcon = (type: string) => {
     switch (type) {
       case "checkin":
@@ -344,6 +139,10 @@ export function HotelDashboard({ hotelId, onBackToHotels }: HotelDashboardProps)
     }
   }
 
+  /**
+   * Pick the currently highlighted activity for the hero widget,
+   * falling back to a friendly message when there is no data.
+   */
   const getCurrentDynamicActivity = () => {
     if (!activities || activities.length === 0) {
       return { type: "system", message: "No recent activity", time: "N/A", priority: "low" }
@@ -357,6 +156,7 @@ export function HotelDashboard({ hotelId, onBackToHotels }: HotelDashboardProps)
     }
   }
 
+  /** Return a role-specific icon for the current room occupant. */
   const getOccupantTypeIcon = (type: string | null) => {
     switch (type) {
       case "guest":
@@ -370,6 +170,7 @@ export function HotelDashboard({ hotelId, onBackToHotels }: HotelDashboardProps)
     }
   }
 
+  /** Return an icon describing the room power status. */
   const getPowerStatusIcon = (status: string) => {
     switch (status) {
       case "on":
@@ -383,10 +184,19 @@ export function HotelDashboard({ hotelId, onBackToHotels }: HotelDashboardProps)
     }
   }
 
+  /** Effective cleaning duration threshold (settings or default). */
   const getCleaningThresholdSeconds = () => {
     return settings?.minCleaningDurationSeconds ?? 20 * 60
   }
 
+  /**
+   * Determine whether the given room has exceeded the configured
+   * cleaning time threshold.
+   *
+   * Uses the local `now` timer state so that the dashboard
+   * automatically re-renders and updates the overdue indicator
+   * without requiring a full page refresh.
+   */
   const isCleaningOverdue = (room: any) => {
     if (room.status !== "cleaning" || !room.cleaningStartTime) return false
 
@@ -395,8 +205,23 @@ export function HotelDashboard({ hotelId, onBackToHotels }: HotelDashboardProps)
     const start = new Date(isoLike)
     if (isNaN(start.getTime())) return false
 
-    const diffSeconds = (Date.now() - start.getTime()) / 1000
+    const diffSeconds = (now - start.getTime()) / 1000
     return diffSeconds > getCleaningThresholdSeconds()
+  }
+
+  /**
+   * Treat a room as online if the lastSeenAt timestamp is recent
+   * enough (within a short window).
+   */
+  const isRoomOnline = (room: any) => {
+    if (!room.lastSeenAt) return false
+
+    const raw = room.lastSeenAt as string
+    const date = new Date(raw)
+    if (isNaN(date.getTime())) return false
+
+    const diffSeconds = (now - date.getTime()) / 1000
+    return diffSeconds < 45
   }
 
   // Auto-rotate activity every 5 seconds
@@ -408,6 +233,13 @@ export function HotelDashboard({ hotelId, onBackToHotels }: HotelDashboardProps)
     }, 5000)
     return () => clearInterval(interval)
   }, [activities])
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setNow(Date.now())
+    }, 5000)
+    return () => clearInterval(interval)
+  }, [])
 
   // Edit handlers
   const handleEditHotel = () => {
@@ -598,14 +430,6 @@ export function HotelDashboard({ hotelId, onBackToHotels }: HotelDashboardProps)
                 <CardContent className="p-6">
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
                     {roomsData?.map((room) => {
-                      const getStatusColor = () => {
-                        if (room.status === "vacant") return "bg-green-500"
-                        if (room.status === "occupied") return "bg-red-500"
-                        if (room.status === "maintenance" || room.status === "cleaning") return "bg-yellow-500"
-                        if (room.status === "dirty") return "bg-amber-700"
-                        return "bg-gray-400"
-                      }
-
                       const statusClasses =
                         room.status === "vacant"
                           ? "bg-green-50 dark:bg-green-900/20 border-green-300 dark:border-green-700"
@@ -618,6 +442,7 @@ export function HotelDashboard({ hotelId, onBackToHotels }: HotelDashboardProps)
                           : "bg-gray-50 dark:bg-gray-900/20 border-gray-300 dark:border-gray-700"
 
                       const overdueCleaning = isCleaningOverdue(room)
+                      const isOnline = isRoomOnline(room)
 
                       return (
                         <div
@@ -641,10 +466,12 @@ export function HotelDashboard({ hotelId, onBackToHotels }: HotelDashboardProps)
                             {overdueCleaning && (
                               <Clock className="h-4 w-4 text-orange-600" />
                             )}
+                            {isOnline ? (
+                              <Wifi className="h-4 w-4 text-green-500" />
+                            ) : (
+                              <WifiOff className="h-4 w-4 text-red-500" />
+                            )}
                           </div>
-                          
-                          {/* Status Dot */}
-                          <div className={`absolute top-3 right-3 w-3 h-3 ${getStatusColor()} rounded-full`}></div>
                         </div>
                       )
                     })}
@@ -717,6 +544,14 @@ export function HotelDashboard({ hotelId, onBackToHotels }: HotelDashboardProps)
                         <Crown className="h-3 w-3 text-yellow-600" />
                         <span className="text-xs">Master Key</span>
                       </div>
+                      <div className="flex items-center space-x-2">
+                        <Wifi className="h-3 w-3 text-green-500" />
+                        <span className="text-xs">ESP32 Online</span>
+                      </div>
+                      <div className="flex items-center space-x-2">
+                        <WifiOff className="h-3 w-3 text-red-500" />
+                        <span className="text-xs">ESP32 Offline / No WiFi or Power</span>
+                      </div>
                     </div>
                   </div>
                   <div className="pt-3 border-t">
@@ -780,7 +615,7 @@ export function HotelDashboard({ hotelId, onBackToHotels }: HotelDashboardProps)
         )
 
       case "rooms":
-        return <RoomManagement hotelId={hotelId} />
+        return <RoomManagement hotelId={hotelId} settings={settings} updateSettings={updateSettings} />
 
       case "staff":
         return (

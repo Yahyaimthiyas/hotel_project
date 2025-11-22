@@ -1,25 +1,26 @@
 // Socket.IO client service for real-time updates
+/**
+ * @file socket.ts
+ * @brief Real-time client for receiving room and activity updates via
+ *        WebSocket with automatic fallback to Server-Sent Events (SSE).
+ */
+
+/**
+ * Resolve the base URL used for WebSocket/SSE connections.
+ * Prefers NEXT_PUBLIC_SOCKET_URL, otherwise falls back to the
+ * deployed Render backend URL.
+ */
 function getSocketBaseUrl(): string {
-  const envUrl = process.env.NEXT_PUBLIC_SOCKET_URL || 'https://coastal-grand-back.onrender.com';
-
-  if (typeof window !== 'undefined') {
-    try {
-      const url = new URL(envUrl);
-      if (url.hostname === 'localhost') {
-        const hostname = window.location.hostname;
-        const portPart = url.port ? `:${url.port}` : '';
-        return `${url.protocol}//${hostname}${portPart}`;
-      }
-    } catch (error) {
-      // If URL parsing fails, fall back to envUrl
-    }
-  }
-
-  return envUrl;
+  return process.env.NEXT_PUBLIC_SOCKET_URL || 'https://hotel-backend-5kcn.onrender.com';
 }
 
 const SOCKET_URL = getSocketBaseUrl();
+const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 
+/**
+ * Manage a single logical socket connection that can use either WebSocket
+ * or SSE under the hood, with reconnection and per-hotel listeners.
+ */
 class SocketService {
   private socket: any = null;
   private isConnected = false;
@@ -32,21 +33,26 @@ class SocketService {
   private pollingInterval: any = null;
   private sseConnections: Map<string, EventSource> = new Map();
   private useSSE = false;
-  private isRenderEnvironment = SOCKET_URL.includes('onrender.com'); // Detect Render environment
 
+  /**
+   * Establish a connection if needed.
+   *
+   * In production, this goes directly to SSE. In development, it will
+   * try WebSocket first with a quick timeout, then fall back to SSE.
+   */
   connect(): any {
     if (this.socket && this.isConnected) {
       return this.socket;
     }
 
-    // If we're on Render, skip WebSocket and go directly to SSE
-    if (this.isRenderEnvironment && !this.useSSE) {
-      console.log('Render environment detected, using SSE directly for better reliability');
+    // In production, skip WebSocket and go directly to SSE
+    if (IS_PRODUCTION && !this.useSSE) {
+      console.log('Using SSE directly for production environment');
       this.switchToSSE();
       return null;
     }
 
-    // Try WebSocket first, fallback to SSE if it fails
+    // Try WebSocket first, fallback to SSE if it fails (for non-Render, non-localhost hosts)
     if (!this.useSSE) {
       this.connectWebSocket();
     } else {
@@ -56,6 +62,10 @@ class SocketService {
     return this.socket;
   }
 
+  /**
+   * Attempt to open a WebSocket connection to the backend /ws endpoint.
+   * On timeout or error, it will switch to SSE.
+   */
   private connectWebSocket(): void {
     try {
       const wsUrl = SOCKET_URL.replace('https://', 'wss://').replace('http://', 'ws://') + '/ws';
@@ -97,14 +107,19 @@ class SocketService {
         }
       };
 
-      this.socket.onerror = (error: any) => {
-        console.error('🚨 WebSocket connection error:', error);
+      this.socket.onerror = (event: Event | any) => {
+        const message =
+          event && typeof event === 'object'
+            ? (event.message || event.type || 'Unknown WebSocket error')
+            : String(event ?? 'Unknown WebSocket error');
+
+        console.warn('🚨 WebSocket connection error:', message);
         this.isConnected = false;
         clearTimeout(connectionTimeout);
-        
-        // On error, immediately try SSE if we haven't already
-        if (!this.useSSE && this.reconnectAttempts >= 1) {
-          console.log('WebSocket error after retry, switching to SSE');
+
+        // On any connection error, immediately switch to SSE fallback
+        if (!this.useSSE) {
+          console.log('WebSocket error, switching to SSE fallback');
           this.switchToSSE();
         }
       };
@@ -129,6 +144,10 @@ class SocketService {
     return this.socket;
   }
 
+  /**
+   * Try to reconnect the WebSocket a limited number of times before
+   * switching to SSE fallback.
+   */
   private attemptReconnect(): void {
     if (this.useSSE) {
       return; // Don't reconnect WebSocket if using SSE
@@ -148,6 +167,10 @@ class SocketService {
     }, this.reconnectInterval); // Fixed interval for faster reconnection
   }
 
+  /**
+   * Open an SSE connection for a specific hotel, listening to
+   * /api/events/:hotelId and forwarding events to listeners.
+   */
   private connectSSE(hotelId: string): void {
     if (this.sseConnections.has(hotelId)) {
       return; // Already connected for this hotel
@@ -177,10 +200,21 @@ class SocketService {
         }
       };
       
-      eventSource.onerror = (error) => {
-        console.error(`SSE connection error for hotel ${hotelId}:`, error);
+      eventSource.onerror = (event: any) => {
+        const message =
+          event && typeof event === 'object'
+            ? (event.message || event.type || 'Unknown SSE error')
+            : String(event ?? 'Unknown SSE error');
+
+        console.warn(`SSE connection issue for hotel ${hotelId}:`, message);
         this.sseConnections.delete(hotelId);
-        
+
+        // If the stream has been explicitly closed, don't try to reconnect
+        if (eventSource.readyState === 2 /* CLOSED */) {
+          console.log(`SSE connection closed for hotel ${hotelId}`);
+          return;
+        }
+
         // Attempt to reconnect SSE after a delay with exponential backoff
         const retryDelay = Math.min(5000 * Math.pow(2, this.reconnectAttempts), 30000);
         setTimeout(() => {
@@ -201,6 +235,10 @@ class SocketService {
     }
   }
 
+  /**
+   * Cleanly tear down any WebSocket connection and mark the client
+   * as using SSE for future subscriptions.
+   */
   private switchToSSE(): void {
     console.log('🔄 Switching to Server-Sent Events (SSE) fallback');
     this.useSSE = true;
@@ -221,6 +259,9 @@ class SocketService {
     // SSE connections will be established per hotel when listeners are added
   }
 
+  /**
+   * Disconnect from all transports and clear timers/listeners.
+   */
   disconnect(): void {
     console.log('🔌 Disconnecting from socket service');
     
@@ -260,6 +301,9 @@ class SocketService {
   }
 
   // Room update listeners
+  /**
+   * Subscribe to roomUpdate events for a specific hotel.
+   */
   onRoomUpdate(hotelId: string, callback: (data: any) => void): void {
     const eventName = `roomUpdate:${hotelId}`;
     if (!this.eventListeners.has(eventName)) {
@@ -275,6 +319,9 @@ class SocketService {
     }
   }
 
+  /**
+   * Unsubscribe a specific callback from roomUpdate events.
+   */
   offRoomUpdate(hotelId: string, callback?: (data: any) => void): void {
     const eventName = `roomUpdate:${hotelId}`;
     if (callback && this.eventListeners.has(eventName)) {
@@ -287,6 +334,9 @@ class SocketService {
   }
 
   // Activity update listeners
+  /**
+   * Subscribe to activityUpdate events for a specific hotel.
+   */
   onActivityUpdate(hotelId: string, callback: (data: any) => void): void {
     const eventName = `activityUpdate:${hotelId}`;
     if (!this.eventListeners.has(eventName)) {
@@ -302,6 +352,9 @@ class SocketService {
     }
   }
 
+  /**
+   * Unsubscribe a specific callback from activityUpdate events.
+   */
   offActivityUpdate(hotelId: string, callback?: (data: any) => void): void {
     const eventName = `activityUpdate:${hotelId}`;
     if (callback && this.eventListeners.has(eventName)) {
@@ -314,6 +367,9 @@ class SocketService {
   }
 
   // Generic event listeners
+  /**
+   * Subscribe to a custom event coming through the socket channel.
+   */
   on(event: string, callback: (...args: any[]) => void): void {
     if (!this.socket) {
       this.connect();
@@ -325,6 +381,9 @@ class SocketService {
     this.eventListeners.get(event)!.push(callback);
   }
 
+  /**
+   * Unsubscribe a specific callback from a custom event.
+   */
   off(event: string, callback?: (...args: any[]) => void): void {
     if (callback && this.eventListeners.has(event)) {
       const listeners = this.eventListeners.get(event)!;
@@ -336,6 +395,9 @@ class SocketService {
   }
 
   // Emit events
+  /**
+   * Emit an event payload over the WebSocket connection (if active).
+   */
   emit(event: string, ...args: any[]): void {
     if (this.socket && this.isConnected) {
       this.socket.send(JSON.stringify({
@@ -345,10 +407,12 @@ class SocketService {
     }
   }
 
+  /** Get raw underlying WebSocket instance (if any). */
   getSocket(): any {
     return this.socket;
   }
 
+  /** Return true if the socket layer is currently connected. */
   isSocketConnected(): boolean {
     return this.isConnected;
   }
